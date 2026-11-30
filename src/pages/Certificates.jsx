@@ -1,349 +1,254 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { QRCodeCanvas } from "qrcode.react";
-import bgUrl from "../assets/bg_clean2.jpg";
-import { API_BASE, LIVE_API, apiFetch, apiUrl } from "../api";
-import "../certificates.css";
-import "../certificates-extra.css";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, apiUrl } from "../api";
+import { adminAuth } from "../api";
+import { Alert, Badge, Empty, Loading, Modal, fmtDate } from "../ui";
 
-const COMPANY = "Safety Solution Pvt Ltd.";
-
-const MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-function formatDate(iso) {
-  if (!iso) return "00-Apr-0000";
-  const [y, m, d] = iso.split("-").map(Number);
-  if (!y || !m || !d) return "00-Apr-0000";
-  return `${String(d).padStart(2, "0")}-${MONTHS[m - 1]}-${y}`;
-}
-function certIdFromNo(certNo) {
-  const safe = String(certNo || "").trim().replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100);
-  if (!safe) return "";
-  return safe.length >= 4 ? safe : `cert-${safe}`;
-}
-
+/** Approve a request: admin confirms the exact name / course / DOB that will be printed. */
 export default function Certificates() {
-  const [name, setName] = useState("");
-  const [course, setCourse] = useState("");
-  const [provider, setProvider] = useState(COMPANY);
-  const [date, setDate] = useState("");
-  const [certNo, setCertNo] = useState("");
-
-  const [busy, setBusy] = useState(false);
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [result, setResult] = useState(null);
-  const [records, setRecords] = useState([]);
-  const [status, setStatus] = useState(null);
-  const [dup, setDup] = useState(null);
+  const [msg, setMsg] = useState("");
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [courseFilter, setCourseFilter] = useState("");
+  const [acctType, setAcctType] = useState("student");   // student | academy
 
-  const loadStatus = useCallback(async () => {
-    try {
-      const { data } = await apiFetch("/api/status");
-      setStatus(data || { ok: false, warnings: ["Status endpoint khali response de raha hai."] });
-    } catch (e) {
-      setStatus({ ok: false, warnings: [`Backend se connect nahi hua: ${e.message}`] });
-    }
-  }, []);
+  /* Paging + server search, same contract as the students page. */
+  const [page, setPage] = useState(1);
+  const [meta, setMeta] = useState({ total: 0, pages: 1, page: 1, limit: 25 });
+  const [countsServer, setCountsServer] = useState({ pending: 0, issued: 0, rejected: 0, all: 0 });
+  const firstRun = useRef(true);
 
-  const loadRecords = useCallback(async () => {
-    try {
-      const { data } = await apiFetch("/api/certificates");
-      if (Array.isArray(data)) setRecords(data);
-    } catch {
-      /* backend off -> silent */
-    }
-  }, []);
+  const [target, setTarget] = useState(null);
+  const [form, setForm] = useState({ name: "", course: "", provider: "", certNo: "", issueDate: "" });
+  const [busy, setBusy] = useState(false);
+
+  const [viewer, setViewer] = useState(null);
+  const [defaultProvider, setDefaultProvider] = useState("");
 
   useEffect(() => {
-    loadStatus();
-    loadRecords();
-  }, [loadStatus, loadRecords]);
+    api.config()
+      .then((r) => setDefaultProvider(r.provider || ""))
+      .catch(() => {});
+  }, []);
 
-  // QR must encode the PUBLIC API domain, never the dashboard domain.
-  // QR ka target BACKEND ka URL hai (frontend ka nahi) — /v/<id> backend ka route hai.
-  // status.backendBaseUrl backend khud request host se deta hai.
-  const base = (status?.backendBaseUrl || API_BASE || LIVE_API).replace(/\/+$/, "");
-  const previewId = certIdFromNo(certNo) || "PREVIEW";
-  const previewQr = `${base}/v/${previewId}`;
+  const load = (nextPage = page, q = search) => {
+    setLoading(true);
+    api.certificates(status || undefined, acctType, {
+      page: nextPage, limit: 25, q: (q || "").trim() || undefined,
+    })
+      .then((r) => {
+        setRows(r.certificates || []);
+        setMeta({ total: r.total || 0, pages: r.pages || 1, page: r.page || 1, limit: r.limit || 25 });
+        if (r.counts) setCountsServer(r.counts);
+        setError("");
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  };
 
-  async function generate(forceReplace = false) {
-    setError("");
-    setDup(null);
-    if (!name.trim()) {
-      setError("Participant ka naam zaroori hai.");
-      return;
-    }
-    setBusy(true);
-    setResult(null);
+  useEffect(() => { load(page); /* eslint-disable-next-line */ }, [status, acctType, page]);
+
+  useEffect(() => {
+    if (firstRun.current) { firstRun.current = false; return undefined; }
+    const t = setTimeout(() => { setPage(1); load(1, search); }, 280);
+    return () => clearTimeout(t);
+    /* eslint-disable-next-line */
+  }, [search]);
+
+  const courseOptions = useMemo(
+    () => [...new Set(rows.map((c) => c.course).filter(Boolean))].sort(),
+    [rows]
+  );
+
+  /* Search runs on the server; only the course dropdown stays client-side. */
+  const filtered = useMemo(
+    () => (courseFilter ? rows.filter((c) => c.course === courseFilter) : rows),
+    [rows, courseFilter]
+  );
+
+  const open = (c) => {
+    setTarget(c);
+    setForm({
+      name: c.name, course: c.course,
+      provider: defaultProvider || c.provider || "",
+      /* Empty = the design is picked from the course (First Aid = first design, others = standard). */
+      template: "",
+      certNo: "",
+      issueDate: new Date().toISOString().slice(0, 10),
+    });
+  };
+
+  const approve = async () => {
+    setBusy(true); setError(""); setMsg("");
     try {
-      const { res, data } = await apiFetch("/api/certificates", {
-        method: "POST",
-        body: JSON.stringify({ name, course, provider, date, certNo, replace: forceReplace }),
-      });
-
-      if (res.status === 409) {
-        setDup(data);
-        return;
-      }
-      if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
-
-      setResult(data);
-      setCertNo(data.certNo);
-      loadRecords();
+      const r = await api.approveCertificate(target.id, form);
+      setMsg(
+        `Certificate ${r.certificate.certNo} issued.` +
+        (r.mail && r.mail.delivered ? " An email was sent to the student." : " (SMTP is off — the email is in the outbox.)")
+      );
+      setTarget(null);
+      load();
     } catch (e) {
-      const msg = e.message || "Generation failed";
-      // Do NOT blame connectivity for every error — a browser launch failure is
-      // a server-side deployment problem, not an unreachable backend.
-      if (/Failed to launch|Cannot find module|ENOENT/i.test(msg)) {
-        setError(
-          `${msg} — backend ka jawab nahi aaya` +
-            `redeploy karke dobara koshish karein.`
-        );
-      } else if (/Failed to fetch|NetworkError|load failed/i.test(msg)) {
-        setError(`${msg} — backend se connect nahi hua (${apiUrl("/api/health")})`);
-      } else {
-        setError(msg);
-      }
+      setError(e.message);
     } finally {
       setBusy(false);
     }
-  }
+  };
 
-  const badge = useMemo(() => {
-    if (!status) return { text: "Checking Cloudinary…", cls: "warn" };
-    if (status.cloudinaryConfigured) return { text: "Cloudinary connected", cls: "ok" };
-    return { text: "Cloudinary NOT configured — scan par data nahi aayega", cls: "bad" };
-  }, [status]);
+  const reject = async (c) => {
+    const reason = window.prompt("Reason for rejection (shown to the student):", "");
+    if (reason === null) return;
+    try {
+      await api.rejectCertificate(c.id, reason);
+      setMsg(`Request rejected: ${c.name}`);
+      load();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  /** Preview needs the admin token — fetch as blob instead of a plain link. */
+  const previewPng = async (c) => {
+    try {
+      const res = await fetch(apiUrl(`/api/certificates/${c.id}/preview`), {
+        headers: { Authorization: `Bearer ${adminAuth.token()}` },
+      });
+      if (!res.ok) throw new Error("Preview is not available.");
+      setViewer({ url: URL.createObjectURL(await res.blob()), certNo: c.certNo });
+    } catch (e) { setError(e.message); }
+  };
+
+  const downloadPdf = async (c) => {
+    try {
+      const res = await fetch(apiUrl(`/api/certificates/${c.id}/download`), {
+        headers: { Authorization: `Bearer ${adminAuth.token()}` },
+      });
+      if (!res.ok) throw new Error("PDF is not available.");
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = `OSHEQ-${c.certNo}.pdf`; a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (e) { setError(e.message); }
+  };
+
+  const counts = { pending: countsServer.pending || 0, issued: countsServer.issued || 0 };
 
   return (
     <>
-      <div className="page-heading">
+      <div className="page-head">
         <div>
-          <h2>Certificates</h2>
-          <p>
-            Generate karein → PDF + preview Cloudinary par save → QR scan karne par wahi
-            certificate khulta hai.
-          </p>
+          <h3>Certificates</h3>
+          <p>Approve a request — the PDF is made with a QR verify link and emailed to the student.</p>
         </div>
-        <span className={`cert-badge cert-badge-${badge.cls}`}>{badge.text}</span>
+        <div className="page-head-actions">
+          <button className="btn btn-outline" onClick={load}>Refresh</button>
+        </div>
       </div>
 
-      {status && (
-        <div className="panel cert-status-panel">
-          <div className="cert-status-grid">
-            <div>
-              <span className="cert-status-label">API</span>
-              <code className="cert-status-value">{API_BASE || "localhost proxy :4000"}</code>
-            </div>
-            <div>
-              <span className="cert-status-label">QR base (backend)</span>
-              <code className="cert-status-value">{base}</code>
-            </div>
-            <div>
-              <span className="cert-status-label">Frontend (CORS)</span>
-              <code className="cert-status-value">{status.frontendBaseUrl || "—"}</code>
-            </div>
-            <div>
-              <span className="cert-status-label">Storage</span>
-              <code className="cert-status-value">
-                {status.cloudinaryConfigured ? "Cloudinary (permanent)" : "Configured nahi"}
-              </code>
-            </div>
-          </div>
+      <Alert kind="error">{error}</Alert>
+      <Alert kind="ok">{msg}</Alert>
 
-          {Array.isArray(status.warnings) && status.warnings.length > 0 && (
-            <div className="cert-warn">
-              {status.warnings.map((w, i) => (
-                <div key={i}>⚠ {w}</div>
-              ))}
-            </div>
-          )}
+      <div className="stat-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0,1fr))" }}>
+        <div className="stat"><span className="stat-label">In this view</span><div className="stat-value">{meta.total}</div><div className="stat-foot">Status filter applied</div></div>
+        <div className="stat"><span className="stat-label">Pending</span><div className="stat-value">{counts.pending}</div><div className="stat-foot">Waiting for approval</div></div>
+        <div className="stat"><span className="stat-label">Issued</span><div className="stat-value">{counts.issued}</div><div className="stat-foot">Downloadable PDFs</div></div>
+      </div>
 
-          {status.cloudinaryConfigured === false && (
-            <div className="cert-warn">
-              ⚠ Backend par Cloudinary keys set nahi hain. Vercel → Settings → Environment
-              Variables me <b>CLOUDINARY_CLOUD_NAME</b>, <b>CLOUDINARY_API_KEY</b>,{" "}
-              <b>CLOUDINARY_API_SECRET</b> add karke <b>Redeploy</b> karein. Uske baad QR scan
-              par certificate show hoga.
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="cert-grid">
-        <div className="panel">
-          <h3>Certificate Details</h3>
-
-          <div className="form-group">
-            <label>Participant Name *</label>
-            <input
-              className="input"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Ahmad Khan"
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Course / Program Name</label>
-            <input
-              className="input"
-              value={course}
-              onChange={(e) => setCourse(e.target.value)}
-              placeholder="e.g. Occupational Safety Health Environment & Quality"
-            />
-          </div>
-
-          <div className="form-group">
-            <label>Training Provider</label>
-            <input className="input" value={provider} onChange={(e) => setProvider(e.target.value)} />
-          </div>
-
-          <div className="filter-row cert-form-row">
-            <div className="form-group">
-              <label>Date</label>
-              <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-              <small className="cert-hint">
-                Certificate par: <b>{formatDate(date)}</b>
-              </small>
-            </div>
-            <div className="form-group">
-              <label>Certificate No</label>
-              <input
-                className="input"
-                value={certNo}
-                onChange={(e) => setCertNo(e.target.value)}
-                placeholder="auto if empty"
-              />
-              <small className="cert-hint">QR link: /v/{certIdFromNo(certNo) || "auto"}</small>
-            </div>
-          </div>
-
-          {error && <div className="cert-error">⚠ {error}</div>}
-
-          {dup && (
-            <div className="cert-warn" style={{ marginBottom: 12 }}>
-              <div style={{ marginBottom: 8 }}>⚠ {dup.error}</div>
-              <button className="primary-btn" onClick={() => generate(true)} disabled={busy}>
-                Isi number se update karein (overwrite)
-              </button>
-            </div>
-          )}
-
-          <button className="primary-btn cert-generate-btn" onClick={() => generate(false)} disabled={busy}>
-            {busy ? "Generating… (PDF → Cloudinary → QR)" : "⚡ Generate Certificate (PDF + QR + Cloudinary)"}
+      <div className="card">
+        {/* Student certificates and academy certificates are kept apart. */}
+        <div className="acct-tabs" role="tablist" aria-label="Certificate account type">
+          <button
+            type="button" role="tab" aria-selected={acctType === "student"}
+            className={acctType === "student" ? "acct-tab active" : "acct-tab"}
+            onClick={() => setAcctType("student")}
+          >
+            Student certificates
           </button>
-
-          {result && (
-            <div className="cert-result">
-              <div className="cert-result-head">
-                ✅ Certificate ready —{" "}
-                {result.savedToCloudinary ? "Cloudinary par save ho gaya" : "Cloudinary save FAILED"}
-              </div>
-              <div className="cert-result-body">
-                <img src={result.qrDataUrl} alt="QR" className="cert-result-qr" />
-                <div className="cert-result-info">
-                  <strong>{result.certNo}</strong> — {result.name}
-                  <div className="cert-hint">QR scan → {result.verifyUrl}</div>
-                  {!result.savedToCloudinary && result.uploadError && (
-                    <div className="cert-error" style={{ marginTop: 8 }}>
-                      Cloudinary upload fail: {result.uploadError}
-                    </div>
-                  )}
-                  <div className="cert-result-links">
-                    <a
-                      className="download-btn"
-                      href={apiUrl(`/api/pdf/${encodeURIComponent(result.id)}`)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      ⬇ Download PDF
-                    </a>
-                    <a className="download-btn cert-ghost-btn" href={result.verifyUrl} target="_blank" rel="noreferrer">
-                      🔍 Verify Page
-                    </a>
-                    <a
-                      className="download-btn cert-ghost-btn"
-                      href={apiUrl(`/api/qr/${encodeURIComponent(result.id)}`)}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      ▦ QR PNG
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
+          <button
+            type="button" role="tab" aria-selected={acctType === "academy"}
+            className={acctType === "academy" ? "acct-tab active" : "acct-tab"}
+            onClick={() => setAcctType("academy")}
+          >
+            Academy certificates
+          </button>
         </div>
 
-        <div className="panel cert-preview-panel">
-          <h3>Live Preview</h3>
-          <div className="cert-preview-scroll">
-            <div className="cert">
-              <img className="cert-bg" src={bgUrl} alt="" draggable="false" />
-              <div className="cert-ovl cert-name">{name || "\u00A0"}</div>
-              <div className="cert-ovl cert-course">{course || "\u00A0"}</div>
-              <div className="cert-ovl cert-provider">{provider || "\u00A0"}</div>
-              <div className="cert-ovl cert-dated">DATED: {formatDate(date)}</div>
-              <div className="cert-ovl cert-no">CERTIFICATE NO: {certNo || "—"}</div>
-              <div className="cert-ovl cert-qr">
-                <QRCodeCanvas
-                  value={previewQr}
-                  size={196}
-                  level="M"
-                  style={{ width: "100%", height: "100%", display: "block" }}
-                />
-              </div>
-            </div>
+        <div className="filter-row">
+          <div className="field" style={{ flex: "1 1 240px" }}>
+            <label>Search</label>
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Student, course or certificate no…" />
           </div>
-          <p className="cert-hint" style={{ marginTop: 10 }}>
-            Yehi QR final PDF me print hota hai. Scan karne par <b>{previewQr}</b> khulega
-            (backend ka verify page) — Cloudinary se certificate preview + PDF download.
-          </p>
+          <div className="field grow-0">
+            <label>Status</label>
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              <option value="">All</option>
+              <option value="pending">Pending</option>
+              <option value="issued">Issued</option>
+              <option value="rejected">Rejected</option>
+            </select>
+          </div>
+          <div className="field grow-0">
+            <label>Course</label>
+            <select value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)}>
+              <option value="">All courses</option>
+              {courseOptions.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
         </div>
-      </div>
 
-      <div className="panel" style={{ marginTop: 20 }}>
-        <div className="panel-header">
-          <h3>Generated Certificates ({records.length})</h3>
-          <p>Cloudinary permanent storage — kisi bhi phone se QR scan karke verify karein.</p>
-        </div>
-
-        {records.length === 0 && <p className="cert-hint">Abhi tak koi certificate generate nahi hua.</p>}
-
-        {records.length > 0 && (
-          <div className="table-wrapper">
-            <table>
+        {loading ? (
+          <Loading />
+        ) : filtered.length === 0 ? (
+          <Empty title="No requests in this view" note="Requests from the student portal appear here." />
+        ) : (
+          <div className="table-wrap">
+            <table className="data-table">
               <thead>
                 <tr>
-                  <th>Cert No</th>
-                  <th>Name</th>
+                  <th>{acctType === "academy" ? "Student / Academy" : "Student"}</th>
                   <th>Course</th>
-                  <th>Date</th>
-                  <th>Storage</th>
-                  <th>Links</th>
+                  <th>DOB</th>
+                  <th>Requested</th>
+                  <th>Certificate no</th>
+                  <th>Status</th>
+                  <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {records.map((r) => (
-                  <tr key={r.id}>
+                {filtered.map((c) => (
+                  <tr key={c.id}>
                     <td>
-                      <strong>{r.certNo}</strong>
+                      <strong>{c.name}</strong>
+                      <div className="cell-muted">{c.email}</div>
+                      {c.academyName ? (
+                        <span className="academy-chip">{c.academyName}</span>
+                      ) : null}
                     </td>
-                    <td>{r.name}</td>
-                    <td>{r.course || "—"}</td>
-                    <td>{r.dateText}</td>
+                    <td>{c.course}</td>
+                    <td>{c.dob || "—"}</td>
+                    <td>{fmtDate(c.requestedAt)}</td>
+                    <td>{c.certNo || <span className="cell-muted">auto</span>}</td>
+                    <td><Badge status={c.status} /></td>
                     <td>
-                      <span className={`cert-pill ${r.savedToCloudinary ? "cert-pill-ok" : "cert-pill-bad"}`}>
-                        {r.savedToCloudinary ? "Cloudinary" : "Local"}
-                      </span>
-                    </td>
-                    <td className="cert-links">
-                      <a href={apiUrl(`/api/pdf/${encodeURIComponent(r.id)}`)} target="_blank" rel="noreferrer">
-                        PDF ↓
-                      </a>
-                      <a href={`${base}/v/${encodeURIComponent(r.id)}`} target="_blank" rel="noreferrer">
-                        Verify
-                      </a>
+                      <div className="row-actions">
+                        {c.status === "pending" && (
+                          <>
+                            <button className="btn btn-ok btn-sm" onClick={() => open(c)}>Approve</button>
+                            <button className="btn btn-bad btn-sm" onClick={() => reject(c)}>Reject</button>
+                          </>
+                        )}
+                        {c.status === "issued" && (
+                          <>
+                            <button className="btn btn-outline btn-sm" onClick={() => previewPng(c)}>Preview</button>
+                            <button className="btn btn-primary btn-sm" onClick={() => downloadPdf(c)}>PDF</button>
+                          </>
+                        )}
+                        {c.status === "rejected" && <span className="cell-muted">{c.rejectReason || "Rejected"}</span>}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -352,6 +257,84 @@ export default function Certificates() {
           </div>
         )}
       </div>
+
+      {target && (
+        <Modal
+          title="Approve certificate"
+          subtitle={`${target.name} · ${target.email}`}
+          onClose={() => setTarget(null)}
+          footer={
+            <>
+              <button className="btn btn-outline" onClick={() => setTarget(null)}>Cancel</button>
+              <button className="btn btn-primary" onClick={approve} disabled={busy}>
+                {busy ? "Generating PDF…" : "Approve & generate PDF"}
+              </button>
+            </>
+          }
+        >
+          <div className="alert info">
+            The name and course below are printed exactly as shown. Certificate number
+            leave it empty to auto-generate one.
+          </div>
+
+          <div className="form-grid">
+            <div className="field full">
+              <label>Name on certificate</label>
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div className="field full">
+              <label>Course</label>
+              <input value={form.course} onChange={(e) => setForm({ ...form, course: e.target.value })} />
+            </div>
+            <div className="field full">
+              <label>Issued by (provider line)</label>
+              <input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} />
+
+              <label>Certificate design</label>
+              <select value={form.template || ""} onChange={(e) => setForm({ ...form, template: e.target.value })}>
+                <option value="">From the course (automatic)</option>
+                <option value="oshas">Standard design (all other courses)</option>
+                <option value="osheq">First Aid design (7 First Aid courses)</option>
+              </select>
+              <p className="cell-muted" style={{ fontSize: ".78rem", margin: "4px 0 0" }}>
+                Picked from the course — First Aid uses the OSHEQ design, the rest use OSHAS.
+              </p>
+            </div>
+            <div className="field">
+              <label>Certificate number (optional)</label>
+              <input value={form.certNo} onChange={(e) => setForm({ ...form, certNo: e.target.value })} placeholder="auto" />
+            </div>
+            <div className="field">
+              <label>Issue date</label>
+              <input type="date" value={form.issueDate} onChange={(e) => setForm({ ...form, issueDate: e.target.value })} />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {viewer && (
+        <Modal
+          title={`Preview · ${viewer.certNo}`}
+          onClose={() => { URL.revokeObjectURL(viewer.url); setViewer(null); }}
+          footer={<button className="btn btn-outline" onClick={() => { URL.revokeObjectURL(viewer.url); setViewer(null); }}>Close</button>}
+        >
+          <img src={viewer.url} alt={`Certificate ${viewer.certNo}`} style={{ width: "100%", borderRadius: 10, border: "1px solid var(--line)" }} />
+        </Modal>
+      )}
+
+      {meta.pages > 1 && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, marginTop: 14, flexWrap: "wrap" }}>
+          <span style={{ fontSize: ".82rem", color: "var(--text-2)" }}>
+            Page {meta.page} of {meta.pages} · {meta.total} total
+          </span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn btn-outline" disabled={meta.page <= 1 || loading}
+              onClick={() => { const p = meta.page - 1; setPage(p); load(status, p, search); }}>Previous</button>
+            <button className="btn btn-outline" disabled={meta.page >= meta.pages || loading}
+              onClick={() => { const p = meta.page + 1; setPage(p); load(status, p, search); }}>Next</button>
+          </div>
+        </div>
+      )}
     </>
   );
 }

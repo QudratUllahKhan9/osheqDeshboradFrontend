@@ -1,27 +1,22 @@
+import { useState } from "react";
 import { Outlet } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 
 export default function Layout() {
+  const [menuOpen, setMenuOpen] = useState(false);
+
   return (
-    <div className="dashboard">
+    <div className="shell">
+      <Sidebar open={menuOpen} onNavigate={() => setMenuOpen(false)} />
 
-      <Sidebar />
-
-      <main className="main">
-
-        <Topbar />
+      <div className="shell-main">
+        <Topbar onMenu={() => setMenuOpen((v) => !v)} menuOpen={menuOpen} />
 
         <div className="content">
           <Outlet />
         </div>
-
-        <footer>
-          © 2026 AcademyPro. All rights reserved.
-        </footer>
-
-      </main>
-
+      </div>
     </div>
   );
 }

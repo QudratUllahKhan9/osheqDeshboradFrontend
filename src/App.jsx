@@ -1,32 +1,51 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import './App.css'
+import React from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { AuthProvider, useAuth } from "./AuthContext";
 import Layout from "./components/Layout";
+import Login from "./pages/Login";
 import Dashboard from "./pages/Dashboard";
-import Academies from "./pages/Academies";
-import AcademyDetails from "./pages/AcademyDetails";
-import Students from "./pages/Students";
+import Registrations from "./pages/Registrations";
 import StudentDetails from "./pages/StudentDetails";
-import ATPApplications from "./pages/ATPApplications";
+import Certificates from "./pages/Certificates";
+import Academies from "./pages/Academies";
+import AcademyAccounts from "./pages/AcademyAccounts";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
-import Certificates from "./pages/Certificates";
+
+function Guard({ children }) {
+  const { isLoggedIn, ready } = useAuth();
+  if (!ready) return null;
+  if (!isLoggedIn) return <Navigate to="/login" replace />;
+  return children;
+}
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route path="/" element={<Dashboard />} />
-          <Route path="/academies" element={<Academies />} />
-          <Route path="/academies/:id" element={<AcademyDetails />} />
-          <Route path="/students" element={<Students />} />
-          <Route path="/students/:id" element={<StudentDetails />} />
-          <Route path="/applications" element={<ATPApplications />} />
-          <Route path="/reports" element={<Reports />} />
-          <Route path="/certificates" element={<Certificates />} />
-          <Route path="/settings" element={<Settings />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+
+          <Route
+            element={
+              <Guard>
+                <Layout />
+              </Guard>
+            }
+          >
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/students" element={<Registrations />} />
+            <Route path="/students/:id" element={<StudentDetails />} />
+            <Route path="/certificates" element={<Certificates />} />
+            <Route path="/academies" element={<AcademyAccounts />} />
+            <Route path="/academy-directory" element={<Academies />} />
+            <Route path="/reports" element={<Reports />} />
+            <Route path="/settings" element={<Settings />} />
+          </Route>
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
