@@ -120,17 +120,28 @@ export default function Certificates() {
     } catch (e) { setError(e.message); }
   };
 
+  /* Admin download: authenticated route first, public route by number second
+     (the API rebuilds the PDF when /tmp no longer has it). */
   const downloadPdf = async (c) => {
-    try {
-      const res = await fetch(apiUrl(`/api/certificates/${c.id}/download`), {
-        headers: { Authorization: `Bearer ${adminAuth.token()}` },
-      });
-      if (!res.ok) throw new Error("PDF is not available.");
-      const url = URL.createObjectURL(await res.blob());
-      const a = document.createElement("a");
-      a.href = url; a.download = `OSHEQ-${c.certNo}.pdf`; a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch (e) { setError(e.message); }
+    const urls = [
+      { u: apiUrl(`/api/certificates/${c.id}/download`), h: { Authorization: `Bearer ${adminAuth.token()}` } },
+      { u: apiUrl(`/api/pdf/${encodeURIComponent(c.certNo || "")}`), h: {} },
+    ];
+    let msg = "PDF is not available.";
+    for (const t of urls) {
+      try {
+        const res = await fetch(t.u, { headers: t.h });
+        if (!res.ok) { try { msg = (await res.json()).error || msg; } catch { /* ignore */ } continue; }
+        const blob = await res.blob();
+        if (!blob.size) continue;
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url; a.download = `OSHEQ-${c.certNo}.pdf`; a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        return;
+      } catch (err) { msg = err.message || msg; }
+    }
+    setError(msg);
   };
 
   const counts = { pending: countsServer.pending || 0, issued: countsServer.issued || 0 };
