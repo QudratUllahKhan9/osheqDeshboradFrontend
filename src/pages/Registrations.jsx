@@ -190,8 +190,25 @@ export default function Registrations() {
           <p>New applications start as pending. Only after approval is the password emailed and sign-in allowed.</p>
         </div>
         <div className="page-head-actions">
-          <button className="btn btn-primary" onClick={() => { setAddErr(""); setAddOpen(true); }}>
-            + Add Student / Academy
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setAddErr("");
+              setAddForm({ type: "student", name: "", email: "", dob: "", course: "", academy: "", status: "pending" });
+              setAddOpen(true);
+            }}
+          >
+            + Add Student
+          </button>
+          <button
+            className="btn btn-outline"
+            onClick={() => {
+              setAddErr("");
+              setAddForm({ type: "academy", name: "", email: "", dob: "", course: "", academy: "", status: "pending" });
+              setAddOpen(true);
+            }}
+          >
+            + Add Academy
           </button>
           <button className="btn btn-outline" onClick={exportCsv}>Export CSV</button>
           <button className="btn btn-outline" onClick={() => load(status)} disabled={loading}>Refresh</button>

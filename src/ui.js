@@ -1,4 +1,5 @@
 /** Small shared UI pieces — keeps every page visually consistent. */
+import { useEffect } from "react";
 
 export function Stat({ icon, label, value, tone = "brand", foot }) {
   return (
@@ -45,13 +46,30 @@ export function Alert({ kind = "error", children }) {
   return <div className={`alert ${kind}`}>{children}</div>;
 }
 
-export function Modal({ title, subtitle, children, onClose, footer }) {
+export function Modal({ title, subtitle, children, onClose, footer, open, size }) {
+  /* `open === false` par kuch bhi render nahi hota — page load par form chhupa
+     rehta hai, sirf button dabane par modal khulta hai. */
+  useEffect(() => {
+    if (open === false || !onClose) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  if (open === false) return null;
+
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
-      <div className="modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal${size ? " " + size : ""}`} onClick={(e) => e.stopPropagation()}
+           role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
-          <h4>{title}</h4>
-          {subtitle && <p>{subtitle}</p>}
+          <div className="modal-head-text">
+            <h4>{title}</h4>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          {onClose && (
+            <button type="button" className="modal-close" onClick={onClose} aria-label="Close">&#215;</button>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
