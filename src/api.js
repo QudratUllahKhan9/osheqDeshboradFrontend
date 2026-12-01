@@ -74,6 +74,7 @@ export const api = {
     if (opts.limit) q.set("limit", opts.limit);
     return request(`/api/registrations${q.toString() ? "?" + q.toString() : ""}`);
   },
+  createRegistration: (body) => request("/api/registrations", { method: "POST", body }),
   registration: (id) => request(`/api/registrations/${id}`),
   updateRegistration: (id, patch) => request(`/api/registrations/${id}`, { method: "PUT", body: patch }),
   deleteRegistration: (id) => request(`/api/registrations/${id}`, { method: "DELETE" }),

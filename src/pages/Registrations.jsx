@@ -28,6 +28,38 @@ export default function Registrations() {
   const [meta, setMeta] = useState({ total: 0, pages: 1, page: 1, limit: 25 });
   const firstRun = useRef(true);
 
+  /* Admin seedha record bana sakta hai (walk-in student / naya academy). */
+  const [addOpen, setAddOpen] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addErr, setAddErr] = useState("");
+  const [addForm, setAddForm] = useState({
+    type: "student", name: "", email: "", dob: "", course: "", academy: "", status: "pending",
+  });
+
+  const submitAdd = async () => {
+    setAddErr("");
+    const f = addForm;
+    if (!f.name.trim()) return setAddErr("Name is required.");
+    if (!f.email.trim()) return setAddErr("Email is required.");
+    if (!f.course.trim()) return setAddErr("Course is required.");
+    setAddBusy(true);
+    try {
+      const r = await api.createRegistration({
+        type: f.type, name: f.name.trim(), email: f.email.trim(), dob: f.dob.trim(),
+        course: f.course.trim(), academy: f.type === "academy" ? f.academy.trim() : "",
+        status: f.status,
+      });
+      setMsg(`${f.type === "academy" ? "Academy" : "Student"} "${r.registration?.name || f.name}" added (${r.registration?.status || f.status}).`);
+      setAddOpen(false);
+      setAddForm({ type: "student", name: "", email: "", dob: "", course: "", academy: "", status: "pending" });
+      load(status, page, search);
+    } catch (e) {
+      setAddErr(e.message || "Could not add the record.");
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
   const [confirm, setConfirm] = useState(null); // { type: approve|reject|delete, row }
   const [password, setPassword] = useState("");
   const [reason, setReason] = useState("");
@@ -158,6 +190,9 @@ export default function Registrations() {
           <p>New applications start as pending. Only after approval is the password emailed and sign-in allowed.</p>
         </div>
         <div className="page-head-actions">
+          <button className="btn btn-primary" onClick={() => { setAddErr(""); setAddOpen(true); }}>
+            + Add Student / Academy
+          </button>
           <button className="btn btn-outline" onClick={exportCsv}>Export CSV</button>
           <button className="btn btn-outline" onClick={() => load(status)} disabled={loading}>Refresh</button>
         </div>
@@ -358,6 +393,85 @@ export default function Registrations() {
           </div>
         </div>
       )}
+      <Modal
+        open={addOpen}
+        title="Add Student or Academy"
+        onClose={() => setAddOpen(false)}
+        footer={
+          <>
+            <button className="btn btn-outline" onClick={() => setAddOpen(false)}>Cancel</button>
+            <button className="btn btn-primary" onClick={submitAdd} disabled={addBusy}>
+              {addBusy ? "Saving…" : "Save record"}
+            </button>
+          </>
+        }
+      >
+        <Alert kind="error">{addErr}</Alert>
+        <div className="field">
+          <label>Type</label>
+          <select
+            value={addForm.type}
+            onChange={(e) => setAddForm({ ...addForm, type: e.target.value })}
+          >
+            <option value="student">Student</option>
+            <option value="academy">Academy (ATP)</option>
+          </select>
+        </div>
+        <div className="field">
+          <label>{addForm.type === "academy" ? "Academy name" : "Full name"}</label>
+          <input
+            value={addForm.name}
+            onChange={(e) => setAddForm({ ...addForm, name: e.target.value })}
+            placeholder={addForm.type === "academy" ? "HSE Academy Pvt Ltd." : "Qudrat Ullah Khan"}
+          />
+        </div>
+        <div className="field">
+          <label>Email</label>
+          <input
+            type="email"
+            value={addForm.email}
+            onChange={(e) => setAddForm({ ...addForm, email: e.target.value })}
+            placeholder="student@example.com"
+          />
+        </div>
+        {addForm.type === "student" ? (
+          <div className="field">
+            <label>Date of birth</label>
+            <input
+              value={addForm.dob}
+              onChange={(e) => setAddForm({ ...addForm, dob: e.target.value })}
+              placeholder="12-05-1990"
+            />
+          </div>
+        ) : (
+          <div className="field">
+            <label>Academy contact person (optional)</label>
+            <input
+              value={addForm.academy}
+              onChange={(e) => setAddForm({ ...addForm, academy: e.target.value })}
+              placeholder="Contact person name"
+            />
+          </div>
+        )}
+        <div className="field">
+          <label>Course</label>
+          <input
+            value={addForm.course}
+            onChange={(e) => setAddForm({ ...addForm, course: e.target.value })}
+            placeholder="e.g. Scaffolding (Train the Trainer)"
+          />
+        </div>
+        <div className="field">
+          <label>Status</label>
+          <select
+            value={addForm.status}
+            onChange={(e) => setAddForm({ ...addForm, status: e.target.value })}
+          >
+            <option value="pending">Pending (approve later)</option>
+            <option value="approved">Approved now</option>
+          </select>
+        </div>
+      </Modal>
     </>
   );
 }
