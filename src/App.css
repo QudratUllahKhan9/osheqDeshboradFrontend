@@ -568,3 +568,19 @@ table { border-collapse: collapse; width: 100%; }
   color: var(--ink-3); transition: background .15s ease, color .15s ease;
 }
 .modal-close:hover { background: var(--line); color: var(--ink); }
+
+/* ---- Academy Students: grouped cards ---- */
+.academy-groups .group-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; cursor: pointer; flex-wrap: wrap;
+}
+.academy-groups .group-chips { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.academy-groups .group-chips .chip {
+  font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px;
+  background: var(--bg-2, #eef2f4); color: var(--ink-2, #33474d);
+}
+.academy-groups .group-chips .chip.warn { background: #fdf1d8; color: #8a5a00; }
+.academy-groups .group-chips .chip.ok { background: #e6f6ec; color: #0b6b45; }
+.academy-groups .group-chips .chip.info { background: #e8f1fb; color: #14467a; }
+.academy-groups .group-body { margin-top: 14px; overflow-x: auto; }
+.academy-groups .row-actions { display: flex; gap: 6px; justify-content: flex-end; }

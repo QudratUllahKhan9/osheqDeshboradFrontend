@@ -57,6 +57,7 @@ export default function Sidebar({ open, onNavigate }) {
     { to: "/students", label: "Students", icon: ICONS.users, count: counts.pendingRegistrations },
     { to: "/certificates", label: "Certificates", icon: ICONS.award, count: counts.pendingCertificates },
     { to: "/academies", label: "Academy Accounts", icon: ICONS.building, count: 0 },
+    { to: "/academy-groups", label: "Academy Students", icon: ICONS.users },
     { to: "/academy-directory", label: "Academy Directory", icon: ICONS.building },
     { to: "/reports", label: "Reports", icon: ICONS.chart },
   ];

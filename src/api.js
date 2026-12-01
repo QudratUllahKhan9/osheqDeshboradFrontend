@@ -58,6 +58,8 @@ export const api = {
   login: (email, password) => request("/api/admin/login", { method: "POST", body: { email, password } }),
 
   stats: () => request("/api/admin/stats"),
+  /* Academy-wise grouping: har academy ke neeche us ke students + certificates. */
+  academyGroups: (withStudents) => request(`/api/admin/academy-groups${withStudents ? "?withStudents=1" : ""}`),
   config: () => request("/api/config"),
   saveConfig: (body) => request("/api/admin/config", { method: "PUT", body }),
   courses: () => request("/api/courses"),
