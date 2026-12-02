@@ -191,16 +191,6 @@ export default function Registrations() {
         </div>
         <div className="page-head-actions">
           <button
-            className="btn btn-primary"
-            onClick={() => {
-              setAddErr("");
-              setAddForm({ type: "student", name: "", email: "", dob: "", course: "", academy: "", status: "pending" });
-              setAddOpen(true);
-            }}
-          >
-            + Add Student
-          </button>
-          <button
             className="btn btn-outline"
             onClick={() => {
               setAddErr("");

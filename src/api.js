@@ -95,6 +95,8 @@ export const api = {
     return request(`/api/certificates${q.toString() ? "?" + q.toString() : ""}`);
   },
   approveCertificate: (id, patch) => request(`/api/certificates/${id}/approve`, { method: "POST", body: patch || {} }),
+  /* Admin seedha certificate banata hai — student request ka intezar nahi. */
+  createCertificate: (body) => request("/api/admin/certificates", { method: "POST", body: body || {} }),
   rejectCertificate: (id, reason) => request(`/api/certificates/${id}/reject`, { method: "POST", body: { reason } }),
 
   academies: (params) => {
