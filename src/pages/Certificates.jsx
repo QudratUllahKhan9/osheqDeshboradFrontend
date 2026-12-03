@@ -1,16 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, apiUrl, adminAuth } from "../api";
 import { Alert, Badge, Empty, Loading, Modal, fmtDate } from "../ui";
 
+const emptyForm = {
+  name: "", fatherName: "", email: "", dob: "", cnic: "", academy: "",
+  course: "", template: "", provider: "", certNo: "", issueDate: "",
+};
+
 /**
  * Certificates — admin ka control room.
- *   1) Create: student chuno, course chuno (poori list), design chuno, banao.
- *   2) Requests: student ki taraf se aayi requests approve / reject karo.
- *   3) Issued: har issued certificate ka preview + PDF.
- * QR verify link + PDF + email sab backend se aate hain.
+ *   Create: naya student (koi record zaroori nahi) ya pehle se registered.
+ *           Course dropdown me SAARE certificates/courses aate hain.
+ *   Requests / Issued: student requests approve-reject, issued PDF + preview.
  */
 export default function Certificates() {
-  const [tab, setTab] = useState("create");            // create | requests | issued
+  const [tab, setTab] = useState("create");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -21,41 +25,36 @@ export default function Certificates() {
   const [counts, setCounts] = useState({ pending: 0, issued: 0, rejected: 0 });
   const [defaultProvider, setDefaultProvider] = useState("");
 
-  /* course catalogue (groups + designs) */
   const [groups, setGroups] = useState([]);
   const [templates, setTemplates] = useState({});
 
-  /* direct create */
+  /* create */
+  const [mode, setMode] = useState("new");            // new | existing
+  const [form, setForm] = useState(emptyForm);
   const [students, setStudents] = useState([]);
   const [studentQ, setStudentQ] = useState("");
   const [pick, setPick] = useState(null);
-  const [form, setForm] = useState({
-    name: "", course: "", template: "", provider: "", certNo: "", issueDate: "",
-  });
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(null);
 
-  /* approve a pending request */
+  /* approve / preview */
   const [target, setTarget] = useState(null);
-  const [approveForm, setApproveForm] = useState({ name: "", course: "", template: "", provider: "", certNo: "", issueDate: "" });
+  const [approveForm, setApproveForm] = useState(emptyForm);
   const [viewer, setViewer] = useState(null);
 
   useEffect(() => {
     api.config().then((r) => setDefaultProvider(r.provider || "")).catch(() => {});
     api.courses()
-      .then((r) => {
-        setGroups(r.groups || []);
-        setTemplates(r.templates || {});
-      })
+      .then((r) => { setGroups(r.groups || []); setTemplates(r.templates || {}); })
       .catch((e) => setError(e.message));
   }, []);
 
-  /* students for the picker */
   useEffect(() => {
+    if (mode !== "existing") return;
     api.registrations(undefined, "student", { page: 1, limit: 200, q: studentQ.trim() || undefined })
       .then((r) => setStudents(r.registrations || []))
       .catch(() => {});
-  }, [studentQ]);
+  }, [mode, studentQ]);
 
   const load = (nextPage = page) => {
     setLoading(true);
@@ -73,58 +72,58 @@ export default function Certificates() {
 
   useEffect(() => { if (tab !== "create") load(page); /* eslint-disable-next-line */ }, [tab, page]);
 
-  const courseList = useMemo(() => (groups.length ? groups : []), [groups]);
+  const totalCourses = groups.reduce((n, g) => n + g.courses.length, 0);
+
+  const switchMode = (next) => {
+    setMode(next); setPick(null); setDone(null); setError(""); setMsg("");
+    setForm({ ...emptyForm, provider: defaultProvider, issueDate: new Date().toISOString().slice(0, 10) });
+  };
 
   const pickStudent = (s) => {
     setPick(s);
-    setForm({
-      name: s.name || "",
-      course: s.course || "",
-      template: "",
-      provider: defaultProvider || "",
-      certNo: "",
-      issueDate: new Date().toISOString().slice(0, 10),
-    });
-    setDone(null);
-    setError("");
+    setForm((f) => ({ ...f, name: s.name || "", email: s.email || "", dob: s.dob || "", course: s.course || "", academy: s.academy || "" }));
+    setDone(null); setError(""); setMsg("");
   };
 
   const create = async () => {
-    if (!pick) return setError("Pehle student select karo.");
-    if (!form.course) return setError("Course select karo.");
+    if (!form.name.trim()) return setError("Student ka naam likho.");
+    if (!form.course) return setError("Course select karo (dropdown me saare certificates hain).");
+    if (mode === "existing" && !pick) return setError("Pehle student select karo, ya 'New student' chuno.");
     setBusy(true); setError(""); setMsg(""); setDone(null);
     try {
-      const r = await api.createCertificate({
-        registrationId: pick.id,
-        name: form.name || pick.name,
+      const body = {
+        registrationId: mode === "existing" && pick ? pick.id : undefined,
+        name: form.name.trim(),
         course: form.course,
         template: form.template || undefined,
         provider: form.provider || undefined,
         certNo: form.certNo || undefined,
         issueDate: form.issueDate || undefined,
         allowDuplicate: true,
-      });
+        student: mode === "new" ? {
+          name: form.name.trim(), fatherName: form.fatherName, email: form.email,
+          dob: form.dob, cnic: form.cnic, academy: form.academy,
+        } : undefined,
+      };
+      const r = await api.createCertificate(body);
       setDone(r.certificate);
-      setMsg(`Certificate ${r.certificate.certNo} ban gaya.` +
-        (r.mail && r.mail.delivered ? " Email student ko chala gaya." : " (SMTP off — email outbox me hai.)"));
-      load(1);
+      setMsg(`Certificate ${r.certificate.certNo} ban gaya${r.studentCreated ? " — naya student record bhi save ho gaya" : ""}. ` +
+        (r.mail && r.mail.delivered ? "Email student ko chala gaya." : "SMTP off hai, email outbox me hai."));
+      if (tab !== "create") load(1);
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
 
   const openApprove = (c) => {
     setTarget(c);
-    setApproveForm({
-      name: c.name, course: c.course, template: c.template || "",
-      provider: defaultProvider || "", certNo: "",
-      issueDate: new Date().toISOString().slice(0, 10),
-    });
+    setApproveForm({ ...emptyForm, name: c.name, course: c.course, template: c.template || "",
+      provider: defaultProvider, issueDate: new Date().toISOString().slice(0, 10) });
   };
 
   const approve = async () => {
     setBusy(true); setError(""); setMsg("");
     try {
       const r = await api.approveCertificate(target.id, approveForm);
-      setMsg(`Certificate ${r.certificate.certNo} issued.`);
+      setMsg(`Certificate ${r.certificate.certNo} issue ho gaya.`);
       setTarget(null); load();
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
@@ -175,12 +174,14 @@ export default function Certificates() {
     </button>
   );
 
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
   return (
     <>
       <div className="page-head">
         <div>
           <h3>Certificates</h3>
-          <p>Certificate banao, request approve karo, PDF dekho — QR scan par verify page khulta hai.</p>
+          <p>Naye student ka certificate banao — record na ho to bhi. QR scan par verify page khulta hai.</p>
         </div>
         <div className="page-head-actions">
           {tab !== "create" && <button className="btn btn-outline" onClick={() => load(page)}>Refresh</button>}
@@ -197,114 +198,156 @@ export default function Certificates() {
           {tabBtn("issued", "Issued", counts.issued)}
         </div>
 
-        {/* ------------------------------------------------ create */}
         {tab === "create" && (
-          <div style={{ display: "grid", gap: 18 }}>
-            <div className="field">
-              <label>Student ya academy dhundo</label>
-              <input value={studentQ} onChange={(e) => setStudentQ(e.target.value)} placeholder="Naam ya email…" />
+          <form onSubmit={(e) => { e.preventDefault(); create(); }} style={{ display: "grid", gap: 18 }}>
+            <div className="mode-switch" role="group" aria-label="Student type">
+              <button type="button" className={mode === "new" ? "mode-btn active" : "mode-btn"} onClick={() => switchMode("new")}>
+                New student (koi record nahi)
+              </button>
+              <button type="button" className={mode === "existing" ? "mode-btn active" : "mode-btn"} onClick={() => switchMode("existing")}>
+                Pehle se registered
+              </button>
             </div>
 
-            <div className="table-wrap" style={{ maxHeight: 260, overflow: "auto" }}>
-              <table className="data-table">
-                <thead><tr><th>Name</th><th>Email</th><th>Course</th><th>Status</th><th /></tr></thead>
-                <tbody>
-                  {students.length === 0 ? (
-                    <tr><td colSpan={5} className="cell-muted">Koi record nahi mila.</td></tr>
-                  ) : students.map((s) => (
-                    <tr key={s.id}>
-                      <td><strong>{s.name}</strong></td>
-                      <td>{s.email}</td>
-                      <td>{s.course}</td>
-                      <td><Badge status={s.status} /></td>
-                      <td>
-                        <button className={pick && pick.id === s.id ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm"}
-                          onClick={() => pickStudent(s)}>
-                          {pick && pick.id === s.id ? "Selected" : "Select"}
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {mode === "existing" && (
+              <>
+                <div className="field">
+                  <label>Student dhundo</label>
+                  <input value={studentQ} onChange={(e) => setStudentQ(e.target.value)} placeholder="Naam ya email…" />
+                </div>
+                <div className="table-wrap" style={{ maxHeight: 240, overflow: "auto" }}>
+                  <table className="data-table">
+                    <thead><tr><th>Name</th><th>Email</th><th>Course</th><th>Status</th><th /></tr></thead>
+                    <tbody>
+                      {students.length === 0 ? (
+                        <tr><td colSpan={5} className="cell-muted">Koi record nahi mila — "New student" wala option use karo.</td></tr>
+                      ) : students.map((s) => (
+                        <tr key={s.id}>
+                          <td><strong>{s.name}</strong></td>
+                          <td>{s.email}</td>
+                          <td>{s.course}</td>
+                          <td><Badge status={s.status} /></td>
+                          <td>
+                            <button type="button" className={pick && pick.id === s.id ? "btn btn-primary btn-sm" : "btn btn-outline btn-sm"}
+                              onClick={() => pickStudent(s)}>
+                              {pick && pick.id === s.id ? "Selected" : "Select"}
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
-            {pick && (
+            {mode === "new" && (
               <div className="form-grid">
                 <div className="field">
-                  <label>Name on certificate</label>
-                  <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                  <label>Full name <span className="req">*</span></label>
+                  <input required value={form.name} onChange={set("name")} placeholder="Jaisa certificate par chhape" />
                 </div>
                 <div className="field">
-                  <label>Course</label>
-                  <select value={form.course} onChange={(e) => setForm({ ...form, course: e.target.value })}>
-                    <option value="">Select a course…</option>
-                    {courseList.map((g) => (
-                      <optgroup key={g.group} label={g.group}>
-                        {g.courses.map((c) => <option key={c} value={c}>{c}</option>)}
-                      </optgroup>
-                    ))}
-                  </select>
+                  <label>Father name</label>
+                  <input value={form.fatherName} onChange={set("fatherName")} />
                 </div>
                 <div className="field">
-                  <label>Certificate design</label>
-                  <select value={form.template} onChange={(e) => setForm({ ...form, template: e.target.value })}>
-                    <option value="">Course se automatic</option>
-                    <option value="osheq">{templates.osheq || "First Aid design"}</option>
-                    <option value="oshas">{templates.oshas || "Standard design"}</option>
-                  </select>
+                  <label>Email</label>
+                  <input type="email" value={form.email} onChange={set("email")} placeholder="student@example.com" />
                 </div>
                 <div className="field">
-                  <label>Issued by (provider line)</label>
-                  <input value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })}
-                    placeholder={defaultProvider} />
+                  <label>Date of birth</label>
+                  <input type="date" value={form.dob} onChange={set("dob")} />
                 </div>
                 <div className="field">
-                  <label>Certificate number (khaali = auto)</label>
-                  <input value={form.certNo} onChange={(e) => setForm({ ...form, certNo: e.target.value })} placeholder="auto" />
+                  <label>CNIC / ID</label>
+                  <input value={form.cnic} onChange={set("cnic")} placeholder="35202-1234567-1" />
                 </div>
                 <div className="field">
-                  <label>Issue date</label>
-                  <input type="date" value={form.issueDate} onChange={(e) => setForm({ ...form, issueDate: e.target.value })} />
-                </div>
-                <div className="field full">
-                  <button className="btn btn-primary" onClick={create} disabled={busy}>
-                    {busy ? "PDF ban raha hai…" : "Create certificate"}
-                  </button>
+                  <label>Academy / ATP (optional)</label>
+                  <input value={form.academy} onChange={set("academy")} />
                 </div>
               </div>
             )}
 
+            <div className="form-grid">
+              <div className="field">
+                <label>Certificate / course <span className="req">*</span>
+                  <span className="cell-muted"> · {totalCourses} courses</span>
+                </label>
+                <select required value={form.course} onChange={set("course")}>
+                  <option value="">Course select karo…</option>
+                  {groups.map((g) => (
+                    <optgroup key={g.group} label={`${g.group} (${g.courses.length})`}>
+                      {g.courses.map((c) => <option key={c} value={c}>{c}</option>)}
+                    </optgroup>
+                  ))}
+                </select>
+              </div>
+              <div className="field">
+                <label>Design</label>
+                <select value={form.template} onChange={set("template")}>
+                  <option value="">Course se automatic</option>
+                  <option value="osheq">{templates.osheq || "First Aid design"}</option>
+                  <option value="oshas">{templates.oshas || "Standard design"}</option>
+                </select>
+              </div>
+              <div className="field">
+                <label>Issued by (provider line)</label>
+                <input value={form.provider} onChange={set("provider")} placeholder={defaultProvider} />
+              </div>
+              <div className="field">
+                <label>Certificate number (khaali = auto)</label>
+                <input value={form.certNo} onChange={set("certNo")} placeholder="auto" />
+              </div>
+              <div className="field">
+                <label>Issue date</label>
+                <input type="date" value={form.issueDate} onChange={set("issueDate")} />
+              </div>
+              <div className="field" style={{ justifyContent: "flex-end" }}>
+                <button type="submit" className="btn btn-primary" disabled={busy}>
+                  {busy ? "PDF ban raha hai…" : "Create certificate"}
+                </button>
+              </div>
+            </div>
+
             {done && (
-              <div className="alert ok">
+              <div className="alert ok" style={{ display: "grid", gap: 10 }}>
                 <div><strong>{done.name}</strong> · {done.course}</div>
-                <div>Certificate no: <strong>{done.certNo}</strong> · QR: <code>{done.verifyUrl}</code></div>
-                <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
-                  <button className="btn btn-outline btn-sm" onClick={() => previewPng(done)}>Preview</button>
-                  <button className="btn btn-primary btn-sm" onClick={() => downloadPdf(done)}>PDF</button>
+                <div>
+                  Certificate no: <strong>{done.certNo}</strong> · QR: <code>{done.verifyUrl}</code>
+                </div>
+                <div style={{ display: "flex", gap: 14, alignItems: "flex-start", flexWrap: "wrap" }}>
+                  <img src={apiUrl(`/api/qr/${done.certNo}`)} alt="QR" width={104} height={104}
+                    style={{ border: "1px solid var(--line)", borderRadius: 8, background: "#fff" }} />
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => previewPng(done)}>Preview</button>
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => downloadPdf(done)}>PDF</button>
+                  </div>
                 </div>
               </div>
             )}
 
             <div>
-              <h4 style={{ margin: "4px 0 8px" }}>All courses</h4>
+              <h4 style={{ margin: "4px 0 8px" }}>All certificate courses</h4>
               <div style={{ display: "grid", gap: 10 }}>
-                {courseList.map((g) => (
+                {groups.map((g) => (
                   <div key={g.group}>
                     <div className="cell-muted" style={{ fontWeight: 600 }}>{g.group} · {g.courses.length} courses</div>
                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 4 }}>
                       {g.courses.map((c) => (
-                        <span key={c} className="academy-chip">{c}</span>
+                        <button type="button" key={c} className="academy-chip" onClick={() => setForm({ ...form, course: c })}>
+                          {c}
+                        </button>
                       ))}
                     </div>
                   </div>
                 ))}
               </div>
             </div>
-          </div>
+          </form>
         )}
 
-        {/* ------------------------------------------------ requests / issued */}
         {tab !== "create" && (
           <>
             <div className="filter-row">
@@ -325,10 +368,7 @@ export default function Certificates() {
               <div className="table-wrap">
                 <table className="data-table">
                   <thead>
-                    <tr>
-                      <th>Student</th><th>Course</th><th>Design</th><th>Certificate no</th>
-                      <th>Issued</th><th>Status</th><th>Actions</th>
-                    </tr>
+                    <tr><th>Student</th><th>Course</th><th>Design</th><th>Certificate no</th><th>Issued</th><th>Status</th><th>Actions</th></tr>
                   </thead>
                   <tbody>
                     {rows.map((c) => (
@@ -387,7 +427,7 @@ export default function Certificates() {
             <button className="btn btn-outline" onClick={() => setTarget(null)}>Cancel</button>
             <button className="btn btn-primary" onClick={approve} disabled={busy}>{busy ? "Generating…" : "Approve & generate PDF"}</button>
           </>}>
-          <div className="alert info">Name aur course bilkul waise chhapte hain jaise yahan likha hai. Certificate number khaali = auto.</div>
+          <div className="alert info">Name aur course waise hi chhapte hain jaise yahan likha hai. Certificate number khaali = auto.</div>
           <div className="form-grid">
             <div className="field full"><label>Name on certificate</label>
               <input value={approveForm.name} onChange={(e) => setApproveForm({ ...approveForm, name: e.target.value })} /></div>
@@ -395,7 +435,7 @@ export default function Certificates() {
               <input value={approveForm.course} onChange={(e) => setApproveForm({ ...approveForm, course: e.target.value })} /></div>
             <div className="field full"><label>Issued by (provider line)</label>
               <input value={approveForm.provider} onChange={(e) => setApproveForm({ ...approveForm, provider: e.target.value })} /></div>
-            <div className="field full"><label>Certificate design</label>
+            <div className="field full"><label>Design</label>
               <select value={approveForm.template} onChange={(e) => setApproveForm({ ...approveForm, template: e.target.value })}>
                 <option value="">Course se automatic</option>
                 <option value="osheq">{templates.osheq || "First Aid design"}</option>

@@ -584,3 +584,10 @@ table { border-collapse: collapse; width: 100%; }
 .academy-groups .group-chips .chip.info { background: #e8f1fb; color: #14467a; }
 .academy-groups .group-body { margin-top: 14px; overflow-x: auto; }
 .academy-groups .row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+/* Certificates: new-student mode switch */
+.mode-switch { display: inline-flex; gap: 6px; background: var(--surface-2, #f2f5f4); padding: 4px; border-radius: 999px; width: fit-content; }
+.mode-btn { border: 0; background: transparent; padding: 8px 16px; border-radius: 999px; font: inherit; font-size: .86rem; font-weight: 600; color: var(--text-2, #5b6b68); cursor: pointer; }
+.mode-btn.active { background: #15986a; color: #fff; }
+.req { color: #b3261e; }
+.academy-chip { cursor: pointer; }
