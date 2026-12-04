@@ -72,7 +72,7 @@ export default function Reports() {
       <div className="page-head">
         <div>
           <h3>Reports</h3>
-          <p>Registrations, approvals aur certificates ka summary — CSV export ke saath.</p>
+          <p>A summary of registrations, approvals and certificates — with CSV export.</p>
         </div>
         <div className="page-head-actions">
           <select
@@ -131,7 +131,7 @@ export default function Reports() {
 
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="card-head">
-          <div><h4>Academy-wise breakdown</h4><p>Kis academy se kitne students aaye.</p></div>
+          <div><h4>Academy-wise breakdown</h4><p>How many students each academy has registered.</p></div>
           <button
             className="btn btn-outline btn-sm"
             onClick={() => exportCsv("academies", ["Academy", "Total", "Approved", "Pending"], byAcademy.map((a) => [a.academy, a.total, a.approved, a.pending]))}

@@ -2,15 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../api";
 import { Alert, Badge, Empty, Loading, Modal, fmtDate } from "../ui";
 
-/* Admin token — wahi key jo baqi admin pages use karte hain. */
+/* Admin token — same storage key the other admin pages use. */
 const token = () => localStorage.getItem("osheq_admin_token") || "";
 const authHeaders = () => (token() ? { Authorization: `Bearer ${token()}` } : {});
 
 const blank = { name: "", email: "", dob: "", course: "", template: "", provider: "", certNo: "", issueDate: "" };
 
 /**
- * Certificates — admin hi student add karta hai aur certificate banata hai.
- *   Create certificate : naya student (naam, email, DOB, course) — koi record pehle se nahi chahiye
+ * Certificates — the admin creates the student record and the certificate.
+ *   Create certificate : brand-new student (name, email, date of birth, course) — no existing record needed
  *   Requests           : student ki taraf se aayi requests approve / reject
  *   Issued             : issued certificates — QR, preview, PDF download
  */
@@ -61,13 +61,21 @@ export default function Certificates() {
 
   useEffect(() => { if (tab !== "create") load(page); /* eslint-disable-next-line */ }, [tab, page]);
 
+  /* Live: the shell polls in the background, so new requests appear here
+     without pressing Refresh. */
+  useEffect(() => {
+    const onData = () => { if (tab !== "create") load(page); };
+    window.addEventListener("osheq:data", onData);
+    return () => window.removeEventListener("osheq:data", onData);
+  }, [tab, page]);
+
   const courseCount = useMemo(() => groups.reduce((n, g) => n + (g.courses || []).length, 0), [groups]);
 
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
   const create = async () => {
-    if (!form.name.trim()) return setError("Student ka naam likho.");
-    if (!form.course) return setError("Course select karo.");
+    if (!form.name.trim()) return setError("Please enter the student's full name.");
+    if (!form.course) return setError("Please choose a course.");
     setBusy(true); setError(""); setMsg(""); setDone(null);
     try {
       const r = await api.createCertificate({
@@ -88,19 +96,19 @@ export default function Certificates() {
     } catch (e) { setError(e.message); } finally { setBusy(false); }
   };
 
-  /* PDF hamesha bytes ke tor par lete hain (auth header ke sath), phir file save. */
+  /* Fetch the PDF as bytes (with the auth header), then save it as a file. */
   const downloadPdf = async (c) => {
     const tries = [
       { url: apiUrl(`/api/certificates/${c.id}/download`), headers: authHeaders() },
       { url: apiUrl(`/api/pdf/${encodeURIComponent(c.certNo || "")}`), headers: {} },
     ];
-    let why = "PDF download nahi ho saka.";
+    let why = "The PDF could not be downloaded.";
     for (const t of tries) {
       try {
         const res = await fetch(t.url, { headers: t.headers });
         if (!res.ok) { try { why = (await res.json()).error || why; } catch { /* ignore */ } continue; }
         const blob = await res.blob();
-        if (!blob.size) { why = "File khaali aayi, dobara koshish karo."; continue; }
+        if (!blob.size) { why = "The file came back empty. Please try again."; continue; }
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
@@ -120,7 +128,7 @@ export default function Certificates() {
   const previewPng = async (c) => {
     try {
       const res = await fetch(apiUrl(`/api/certificates/${c.id}/preview`), { headers: authHeaders() });
-      if (!res.ok) throw new Error("Preview available nahi hai — PDF download karo.");
+      if (!res.ok) throw new Error("Preview is not available — please download the PDF.");
       setViewer({ url: URL.createObjectURL(await res.blob()), certNo: c.certNo });
     } catch (e) { setError(e.message); }
   };
@@ -141,7 +149,7 @@ export default function Certificates() {
   };
 
   const reject = async (c) => {
-    const reason = window.prompt("Reject karne ki wajah (student ko dikhegi):", "");
+    const reason = window.prompt("Reason for rejection (the student will see this):", "");
     if (reason === null) return;
     try { await api.rejectCertificate(c.id, reason); setMsg(`Rejected: ${c.name}`); load(); }
     catch (e) { setError(e.message); }
@@ -184,7 +192,7 @@ export default function Certificates() {
             <div className="cert-fields">
               <label className="cert-field">
                 <span>Full name <b>*</b></span>
-                <input required value={form.name} onChange={set("name")} placeholder="Jaisa certificate par chhape" />
+                <input required value={form.name} onChange={set("name")} placeholder="Exactly as it should appear on the certificate" />
               </label>
               <label className="cert-field">
                 <span>Email</span>
@@ -219,7 +227,7 @@ export default function Certificates() {
               </label>
               <label className="cert-field">
                 <span>Certificate number</span>
-                <input value={form.certNo} onChange={set("certNo")} placeholder="khaali = auto" />
+                <input value={form.certNo} onChange={set("certNo")} placeholder="leave blank to auto-generate" />
               </label>
               <label className="cert-field">
                 <span>Issue date</span>
@@ -229,7 +237,7 @@ export default function Certificates() {
 
             <div className="cert-actions">
               <button type="submit" className="btn btn-primary" disabled={busy}>
-                {busy ? "PDF ban raha hai…" : "Create certificate"}
+                {busy ? "Generating PDF…" : "Create certificate"}
               </button>
               <button type="button" className="btn btn-outline" onClick={() => { setForm(blank); setDone(null); setError(""); }}>
                 Clear
@@ -281,7 +289,7 @@ export default function Certificates() {
           </div>
 
           {loading ? <Loading /> : rows.length === 0 ? (
-            <Empty title="Is view me kuch nahi" note="Naye certificate 'New certificate' tab se banao." />
+            <Empty title="Nothing in this view" note="Create a new certificate from the “New certificate” tab." />
           ) : (
             <div className="table-wrap">
               <table className="data-table">

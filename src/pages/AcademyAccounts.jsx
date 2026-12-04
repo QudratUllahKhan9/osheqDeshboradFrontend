@@ -240,7 +240,7 @@ export default function AcademyAccounts() {
 
       {confirm?.type === "reject" && (
         <Modal title={`Reject ${confirm.row.academy || confirm.row.name}`} onClose={() => setConfirm(null)}>
-          <label className="label">Wajah (optional)</label>
+          <label className="label">Reason (optional)</label>
           <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Documents are not clear…" />
           <div className="modal-actions">
             <button className="btn" onClick={() => setConfirm(null)}>Cancel</button>

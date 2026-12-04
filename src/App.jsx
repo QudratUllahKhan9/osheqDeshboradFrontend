@@ -1,3 +1,4 @@
+import useLiveData from "./useLiveData";
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./AuthContext";
@@ -14,6 +15,7 @@ import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
 
 function Guard({ children }) {
+  useLiveData();
   const { isLoggedIn, ready } = useAuth();
   if (!ready) return null;
   if (!isLoggedIn) return <Navigate to="/login" replace />;

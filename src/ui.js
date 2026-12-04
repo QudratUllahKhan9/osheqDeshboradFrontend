@@ -28,7 +28,7 @@ export function Badge({ status }) {
   return <span className={`badge ${s}`}>{LABELS[s] || status}</span>;
 }
 
-export function Empty({ title = "Kuch not found", note }) {
+export function Empty({ title = "Nothing found yet", note }) {
   return (
     <div className="empty">
       <b>{title}</b>
