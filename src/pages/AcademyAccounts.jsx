@@ -89,6 +89,17 @@ export default function AcademyAccounts() {
     } catch (e) { setError(e.message); } finally { setBusyId(""); }
   };
 
+  const toggleBlock = async (row) => {
+    const label = row.academy || row.name;
+    if (!window.confirm(`${row.blocked ? "Unblock" : "Block"} ${label}?`)) return;
+    setBusyId(row.id);
+    setError("");
+    try {
+      await api.blockRegistration(row.id, !row.blocked);
+      afterAction(`${label} ${row.blocked ? "unblocked" : "blocked"}.`);
+    } catch (e) { setError(e.message); } finally { setBusyId(""); }
+  };
+
   const doDelete = async () => {
     setBusyId(confirm.row.id);
     setError("");
@@ -179,7 +190,7 @@ export default function AcademyAccounts() {
                     <td>{r.name}</td>
                     <td>{r.email}</td>
                     <td>{r.phone || "—"}</td>
-                    <td><Badge status={r.status} /></td>
+                    <td><Badge status={r.status} />{r.blocked && <div className="small"><strong>Blocked</strong></div>}</td>
                     <td>{fmtDate(r.createdAt)}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                       <button
@@ -209,7 +220,10 @@ export default function AcademyAccounts() {
                           Reject
                         </button>
                       )}
-                      <button className="btn btn-sm" onClick={() => setConfirm({ type: "delete", row: r })}>
+                      <button className="btn btn-sm" disabled={busyId === r.id} onClick={() => toggleBlock(r)}>
+                        {r.blocked ? "Unblock" : "Block"}
+                      </button>
+                      <button className="btn btn-sm btn-danger" onClick={() => setConfirm({ type: "delete", row: r })}>
                         Delete
                       </button>
                     </td>

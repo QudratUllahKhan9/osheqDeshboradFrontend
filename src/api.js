@@ -80,6 +80,9 @@ export const api = {
   registration: (id) => request(`/api/registrations/${id}`),
   updateRegistration: (id, patch) => request(`/api/registrations/${id}`, { method: "PUT", body: patch }),
   deleteRegistration: (id) => request(`/api/registrations/${id}`, { method: "DELETE" }),
+  blockRegistration: (id, blocked) => request(`/api/registrations/${id}/block`, { method: "POST", body: { blocked } }),
+  blockCertificate: (id, blocked) => request(`/api/certificates/${id}/block`, { method: "POST", body: { blocked } }),
+  deleteCertificate: (id) => request(`/api/certificates/${id}`, { method: "DELETE" }),
   approveRegistration: (id, password) =>
     request(`/api/registrations/${id}/approve`, { method: "POST", body: { password: password || "" } }),
   rejectRegistration: (id, reason) =>

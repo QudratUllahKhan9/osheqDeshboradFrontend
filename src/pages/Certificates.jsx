@@ -155,6 +155,21 @@ export default function Certificates() {
     catch (e) { setError(e.message); }
   };
 
+  const toggleBlock = async (c) => {
+    const blocked = c.status !== "blocked";
+    if (!window.confirm(`${blocked ? "Block" : "Unblock"} certificate ${c.certNo || ""} of ${c.name}?`)) return;
+    setError(""); setMsg("");
+    try { await api.blockCertificate(c.id, blocked); setMsg(`${blocked ? "Blocked" : "Unblocked"}: ${c.name}`); load(); }
+    catch (e) { setError(e.message); }
+  };
+
+  const remove = async (c) => {
+    if (!window.confirm(`Delete certificate ${c.certNo || ""} of ${c.name}? Its QR will stop verifying. This cannot be undone.`)) return;
+    setError(""); setMsg("");
+    try { await api.deleteCertificate(c.id); setMsg(`Deleted: ${c.name}`); load(); }
+    catch (e) { setError(e.message); }
+  };
+
   return (
     <>
       <div className="page-head">
@@ -322,6 +337,12 @@ export default function Certificates() {
                             </>
                           )}
                           {c.status === "rejected" && <span className="cell-muted">{c.rejectReason || "Rejected"}</span>}
+                          {(c.status === "issued" || c.status === "blocked") && (
+                            <button className="btn btn-outline btn-sm" onClick={() => toggleBlock(c)}>
+                              {c.status === "blocked" ? "Unblock" : "Block"}
+                            </button>
+                          )}
+                          <button className="btn btn-bad btn-sm" onClick={() => remove(c)}>Delete</button>
                         </div>
                       </td>
                     </tr>

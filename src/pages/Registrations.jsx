@@ -157,6 +157,19 @@ export default function Registrations() {
     }
   };
 
+  const toggleBlock = async (row) => {
+    if (!window.confirm(`${row.blocked ? "Unblock" : "Block"} ${row.name}?`)) return;
+    setBusyId(row.id); setError(""); setMsg("");
+    try {
+      await api.blockRegistration(row.id, !row.blocked);
+      afterAction(`${row.blocked ? "Unblocked" : "Blocked"}: ${row.name}.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusyId("");
+    }
+  };
+
   const doDelete = async () => {
     const row = confirm.row;
     setBusyId(row.id); setError(""); setMsg("");
@@ -281,6 +294,7 @@ export default function Registrations() {
                     <td>{fmtDate(r.createdAt)}</td>
                     <td>
                       <Badge status={r.status} />
+                      {r.blocked && <div className="cell-muted"><strong>Blocked</strong></div>}
                       {r.status === "rejected" && r.rejectReason && (
                         <div className="cell-muted" style={{ marginTop: 3 }}>{r.rejectReason}</div>
                       )}
@@ -304,6 +318,9 @@ export default function Registrations() {
                             Reset password
                           </button>
                         )}
+                        <button className="btn btn-outline btn-sm" disabled={busyId === r.id} onClick={() => toggleBlock(r)}>
+                          {r.blocked ? "Unblock" : "Block"}
+                        </button>
                         <button className="btn btn-bad btn-sm" disabled={busyId === r.id} onClick={() => open("delete", r)}>
                           Delete
                         </button>
